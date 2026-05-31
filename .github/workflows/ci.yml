@@ -1,0 +1,73 @@
+name: CI - MLflow Training Pipeline
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'MLProject/**'
+  workflow_dispatch:   # trigger manual
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout repo
+      - name: Run actions/checkout@v3
+        uses: actions/checkout@v3
+
+      # 2. Setup Python
+      - name: Set up Python 3.12.7
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.10'
+
+      # 3. Cek environment
+      - name: Check Env
+        run: |
+          python --version
+          pip --version
+          echo "Working dir: $(pwd)"
+          ls -la MLProject/
+
+      # 4. Install dependencies
+      - name: Install dependencies
+        run: |
+          pip install pandas numpy scikit-learn mlflow matplotlib
+
+      # 5. Set MLflow Tracking URI (lokal di runner)
+      - name: Set Mlflow Tracking URI
+        run: |
+          echo "MLFLOW_TRACKING_URI=file:$(pwd)/mlruns" >> $GITHUB_ENV
+
+      # 6. Jalankan MLflow Project
+      - name: Run mlflow project
+        run: |
+          cd MLProject
+          mlflow run . --env-manager=local \
+            -P n_estimators=200 \
+            -P max_depth=10 \
+            -P min_samples_split=2
+
+      # 7. Ambil Run ID terbaru
+      - name: Get latest MLflow run_id
+        run: |
+          RUN_ID=$(python -c "
+          import mlflow
+          client = mlflow.tracking.MlflowClient()
+          runs = client.search_runs(experiment_ids=['0'], order_by=['start_time DESC'], max_results=1)
+          print(runs[0].info.run_id)
+          ")
+          echo "LATEST_RUN_ID=$RUN_ID" >> $GITHUB_ENV
+          echo "Latest Run ID: $RUN_ID"
+
+      # 8. Upload artefak ke GitHub (Skilled)
+      - name: Upload to Google Drive
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlflow-artifacts-${{ github.run_number }}
+          path: |
+            MLProject/artifacts/
+            MLProject/mlruns/
+          retention-days: 30
